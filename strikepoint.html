@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>TITAN OMNIVERSE | GOOGLE SUPERCOMPUTER ENGINE</title>
+    <style>
+        body { margin: 0; overflow: hidden; background: #000; font-family: 'Impact', sans-serif; }
+        #ui { position: fixed; inset: 0; pointer-events: none; z-index: 100; }
+        #top-hud { position: absolute; top: 0; width: 100%; height: 120px; background: linear-gradient(to bottom, #00ffaa33, transparent); border-bottom: 4px solid #00ffaa; display: flex; justify-content: space-around; align-items: center; color: #00ffaa; font-size: 40px; text-shadow: 0 0 15px #00ffaa; }
+        #crosshair { position: absolute; top: 50%; left: 50%; width: 50px; height: 50px; border: 2px solid #00ffaa; transform: translate(-50%, -50%); border-radius: 50%; }
+        #hp-container { position: absolute; bottom: 50px; left: 50px; width: 400px; height: 30px; border: 3px solid #fff; padding: 2px; }
+        #hp-bar { height: 100%; background: #ff0044; width: 100%; box-shadow: 0 0 20px #ff0044; }
+        #msg { position: fixed; top: 50%; width: 100%; text-align: center; color: #fff; font-size: 50px; display: none; }
+        #start-btn { position: fixed; inset: 0; background: #000; display: flex; flex-direction: column; justify-content: center; align-items: center; z-index: 1000; cursor: pointer; color: #00ffaa; }
+    </style>
+</head>
+<body>
+
+<div id="start-btn" onclick="boot()">
+    <h1 style="font-size: 120px; margin: 0;">V-TITAN</h1>
+    <p style="letter-spacing: 20px; color: #fff;">SUPERCOMPUTER SIMULATION V15</p>
+    <div style="padding: 20px 60px; border: 5px solid #00ffaa; font-size: 30px; margin-top: 40px;">[ INITIALIZE SQUAD ]</div>
+</div>
+
+<div id="ui">
+    <div id="top-hud">
+        <div>LVL: <span id="lvl">1</span></div>
+        <div style="font-size: 60px;">VS</div>
+        <div style="color: #ff0044;">HOSTILES: <span id="hostile-count">3</span></div>
+    </div>
+    <div id="hp-container"><div id="hp-bar"></div></div>
+    <div id="crosshair"></div>
+</div>
+<div id="msg">LEVEL COMPLETE</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/0.160.0/three.min.js"></script>
+
+<script>
+let scene, camera, renderer, clock = new THREE.Clock();
+let agents = [], keys = {}, playerHP = 100, level = 1;
+
+function boot() {
+    document.getElementById('start-btn').style.display = 'none';
+    document.body.requestPointerLock();
+    init();
+    loop();
+}
+
+function createTitanBody(color, isHeavy) {
+    const group = new THREE.Group();
+    const mat = new THREE.MeshStandardMaterial({ color: color, metalness: 0.9, roughness: 0.1 });
+    const skin = new THREE.MeshStandardMaterial({ color: 0xffdbac });
+
+    // HEAVY ANATOMY: Torso & Abs
+    const chest = new THREE.Mesh(new THREE.BoxGeometry(1.2, 1.4, 0.8), mat);
+    chest.position.y = 2;
+    group.add(chest);
+
+    // Biceps and Shoulders
+    const shGeo = new THREE.SphereGeometry(0.3, 12, 12);
+    const armGeo = new THREE.CapsuleGeometry(0.18, 0.7, 4, 12);
+    
+    const lArmP = new THREE.Group(); lArmP.position.set(-0.8, 2.4, 0);
+    const rArmP = new THREE.Group(); rArmP.position.set(0.8, 2.4, 0);
+    
+    const lArm = new THREE.Mesh(armGeo, mat); lArm.position.y = -0.3;
+    const rArm = new THREE.Mesh(armGeo, mat); rArm.position.y = -0.3;
+    
+    lArmP.add(lArm); rArmP.add(rArm);
+    group.add(lArmP, rArmP);
+
+    // HEAVY LEGS (Muscular Thighs)
+    const legGeo = new THREE.CapsuleGeometry(0.28, 1.0, 4, 12);
+    const lLegP = new THREE.Group(); lLegP.position.set(-0.4, 1.4, 0);
+    const rLegP = new THREE.Group(); rLegP.position.set(0.4, 1.4, 0);
+    
+    const lLeg = new THREE.Mesh(legGeo, mat); lLeg.position.y = -0.5;
+    const rLeg = new THREE.Mesh(legGeo, mat); rLeg.position.y = -0.5;
+    
+    lLegP.add(lLeg); rLegP.add(rLeg);
+    group.add(lLegP, rLegP);
+
+    // Hero Head with Anime Hair
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.4, 16, 16), skin);
+    head.position.y = 3.1;
+    for(let i=0; i<8; i++) {
+        const spike = new THREE.Mesh(new THREE.ConeGeometry(0.15, 1, 4), mat);
+        spike.position.set(Math.sin(i)*0.25, 0.3, Math.cos(i)*0.25);
+        spike.rotation.set(Math.random(), 0, Math.random());
+        head.add(spike);
+    }
+    group.add(head);
+
+    // Level-Specific Gun
+    const gun = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.4, 1.5), new THREE.MeshStandardMaterial({color: 0x000}));
+    gun.position.set(0, -0.4, -0.8);
+    rArm.add(gun);
+
+    return { group, lLegP, rLegP, lArmP, rArmP, chest };
+}
+
+function init() {
+    scene = new THREE.Scene();
+    camera = new THREE.PerspectiveCamera(75, window.innerWidth/window.innerHeight, 0.1, 2000);
+    renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.shadowMap.enabled = true;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.8;
+    document.body.appendChild(renderer.domElement);
+
+    loadLevel();
+
+    window.addEventListener('keydown', e => keys[e.code] = true);
+    window.addEventListener('keyup', e => keys[e.code] = false);
+    window.addEventListener('mousedown', shoot);
+    document.addEventListener('mousemove', e => {
+        if(document.pointerLockElement) {
+            camera.rotation.y -= e.movementX * 0.0012;
+            camera.rotation.x -= e.movementY * 0.0012;
+            camera.rotation.x = Math.max(-1.4, Math.min(1.4, camera.rotation.x));
+        }
+    });
+}
+
+function loadLevel() {
+    agents.forEach(a => scene.remove(a));
+    agents = [];
+    
+    // Level Design Logic
+    const colors = [0x00ffaa, 0xff0044, 0x0044ff, 0xffff00, 0xff00ff, 0xffffff];
+    const floorCol = colors[level % colors.length];
+    
+    scene.background = new THREE.Color(level > 5 ? 0x000000 : 0xffffff);
+    scene.fog = new THREE.Fog(scene.background, 50, 300);
+
+    const light = new THREE.DirectionalLight(0xffffff, 2);
+    light.position.set(100, 100, 50);
+    light.castShadow = true;
+    scene.add(new THREE.AmbientLight(0xffffff, 0.6), light);
+
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(1000, 1000), new THREE.MeshStandardMaterial({ color: 0x111111 }));
+    floor.rotation.x = -Math.PI/2;
+    floor.receiveShadow = true;
+    scene.add(floor);
+
+    // Obstacles
+    for(let i=0; i<30; i++) {
+        const h = 5 + Math.random() * 40;
+        const box = new THREE.Mesh(new THREE.BoxGeometry(10, h, 10), new THREE.MeshStandardMaterial({color: floorCol, metalness: 1}));
+        box.position.set((Math.random()-0.5)*300, h/2, (Math.random()-0.5)*300);
+        box.castShadow = true;
+        scene.add(box);
+    }
+
+    // Spawn 3v3
+    for(let i=0; i<2; i++) spawnTitan('blue');
+    for(let i=0; i<3; i++) spawnTitan('red');
+
+    document.getElementById('lvl').innerText = level;
+    document.getElementById('hostile-count').innerText = "3";
+}
+
+function spawnTitan(team) {
+    const color = team === 'blue' ? 0x00ffaa : 0xff0044;
+    const model = createTitanBody(color, true);
+    model.group.position.set((Math.random()-0.5)*100, 0, team === 'blue' ? 30 : -80);
+    model.group.userData = { team, hp: 100 + (level*20), model, phase: 0, lastFire: 0 };
+    scene.add(model.group);
+    agents.push(model.group);
+}
+
+function shoot() {
+    if(!document.pointerLockElement) return;
+    const ray = new THREE.Raycaster();
+    ray.setFromCamera(new THREE.Vector2(0,0), camera);
+    agents.forEach((agent, i) => {
+        if(agent.userData.team === 'red' && ray.intersectObject(agent, true).length > 0) {
+            agent.userData.hp -= 50;
+            if(agent.userData.hp <= 0) {
+                scene.remove(agent);
+                agents.splice(i, 1);
+                const count = agents.filter(a => a.userData.team === 'red').length;
+                document.getElementById('hostile-count').innerText = count;
+                if(count === 0) {
+                    level++;
+                    document.getElementById('msg').style.display = 'block';
+                    setTimeout(() => { document.getElementById('msg').style.display = 'none'; loadLevel(); }, 2000);
+                }
+            }
+        }
+    });
+}
+
+function loop() {
+    requestAnimationFrame(loop);
+    if(!document.pointerLockElement) return;
+
+    const dt = clock.getDelta();
+    const speed = 0.25 + (level * 0.02);
+
+    // Player
+    if(keys['KeyW']) camera.translateZ(-speed);
+    if(keys['KeyS']) camera.translateZ(speed);
+    if(keys['KeyA']) camera.translateX(-speed);
+    if(keys['KeyD']) camera.translateX(speed);
+
+    // SUPERCOMPUTER MOTION ENGINE
+    agents.forEach(agent => {
+        const isRed = agent.userData.team === 'red';
+        const target = isRed ? {position: camera.position} : agents.find(a => a.userData.team === 'red');
+        
+        if(target) {
+            agent.lookAt(target.position.x, 0, target.position.z);
+            const dist = agent.position.distanceTo(target.position);
+
+            // PROCEDURAL LOCOMOTION (NO GLIDING)
+            // Stride is synced to move distance
+            agent.userData.phase += 0.18; 
+            const p = agent.userData.phase;
+            const m = agent.userData.model;
+
+            // Leg Planting logic
+            m.lLegP.rotation.x = Math.sin(p) * 0.8;
+            m.rLegP.rotation.x = Math.cos(p + Math.PI/2) * 0.8;
+            
+            // Arm counter-swing
+            m.lArmP.rotation.x = Math.cos(p + Math.PI/2) * 0.6;
+            m.rArmP.rotation.x = Math.sin(p) * 0.6;
+
+            // Weight Bobbing (Feet touch floor exactly)
+            agent.position.y = Math.abs(Math.sin(p * 2)) * 0.15;
+
+            if(dist < 40) {
+                agent.translateX(Math.sin(Date.now()*0.004) * 0.3); // Heavy Strafe
+                if(Date.now() - agent.userData.lastFire > 1500) {
+                    if(isRed) {
+                        playerHP -= 1.5;
+                        document.getElementById('hp-bar').style.width = playerHP + "%";
+                        if(playerHP <= 0) location.reload();
+                    }
+                    agent.userData.lastFire = Date.now();
+                }
+            } else {
+                agent.translateZ(speed * 1.4);
+            }
+        }
+    });
+
+    renderer.render(scene, camera);
+}
+</script>
+</body>
+</html>
